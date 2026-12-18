@@ -183,7 +183,12 @@ class GPT2InferenceModel(GPT2PreTrainedModel):
                 torch.cuda.set_device(self.transformer.first_device)
             hidden_states = hidden_states.to(self.lm_head.weight.device)
 
-        lm_logits = self.lm_head(hidden_states)
+        if self.transformer.h[0].ln_1.weight.dtype == torch.float16:
+            hidden_states = hidden_states.to(torch.float32)
+            with torch.amp.autocast(hidden_states.device.type, enabled=False):
+                lm_logits = self.lm_head(hidden_states)
+        else:
+            lm_logits = self.lm_head(hidden_states)
 
         if not return_dict:
             return (lm_logits,) + transformer_outputs[1:]

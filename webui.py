@@ -151,10 +151,13 @@ def build_tts(use_accel=False, use_torch_compile=False):
         use_qwen_emo=LOAD_QWEN_EMO,
     )
     if IS_V25:
-        use_bf16 = HALF_PRECISION and torch.cuda.is_bf16_supported()
-        if HALF_PRECISION and not use_bf16:
-            print(">> BF16 is not supported on this device, falling back to full precision.")
+        use_bf16 = (
+            HALF_PRECISION
+            and torch.cuda.is_available()
+            and torch.cuda.is_bf16_supported(including_emulation=False)
+        )
         kwargs["use_bf16"] = use_bf16
+        kwargs["use_fp16"] = HALF_PRECISION and not use_bf16
     else:
         kwargs["use_fp16"] = HALF_PRECISION
     return IndexTTS2(**kwargs)

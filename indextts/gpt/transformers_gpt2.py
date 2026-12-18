@@ -1037,6 +1037,12 @@ class GPT2Model(GPT2PreTrainedModel):
         position_embeds = self.wpe(position_ids)
         hidden_states = inputs_embeds + position_embeds
 
+        # Selective fp16 mode: transformer blocks are fp16 while embeddings stay fp32.
+        fp16_blocks = self.h[0].ln_1.weight.dtype == torch.float16
+        if fp16_blocks:
+            hidden_states = hidden_states.to(torch.float16)
+            inputs_embeds = inputs_embeds.to(torch.float16)
+
         # Attention mask.
         _use_sdpa = self._attn_implementation == "sdpa" and output_attentions is False and head_mask is None
         attention_mask = attention_mask.view(batch_size, -1) if attention_mask is not None else None
@@ -1063,8 +1069,9 @@ class GPT2Model(GPT2PreTrainedModel):
                 # positions we want to attend and the dtype's smallest value for masked positions.
                 # Since we are adding it to the raw scores before the softmax, this is
                 # effectively the same as removing these entirely.
-                attention_mask = attention_mask.to(dtype=self.dtype)  # fp16 compatibility
-                attention_mask = (1.0 - attention_mask) * torch.finfo(self.dtype).min
+                mask_dtype = torch.float16 if fp16_blocks else self.dtype
+                attention_mask = attention_mask.to(dtype=mask_dtype)  # fp16 compatibility
+                attention_mask = (1.0 - attention_mask) * torch.finfo(mask_dtype).min
 
         # If a 2D or 3D attention mask is provided for the cross-attention
         # we need to make broadcastable to [batch_size, num_heads, seq_length, seq_length]
@@ -1161,6 +1168,8 @@ class GPT2Model(GPT2PreTrainedModel):
                     if i == v[-1] and "cuda:" + str(k) != self.last_device:
                         hidden_states = hidden_states.to("cuda:" + str(k + 1))
 
+        if fp16_blocks:
+            hidden_states = hidden_states.to(self.ln_f.weight.dtype)
         hidden_states = self.ln_f(hidden_states)
 
         hidden_states = hidden_states.view(output_shape)

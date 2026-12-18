@@ -75,7 +75,8 @@ def apply_pronunciation_annotations(text: str) -> str:
 class IndexTTS2:
     def __init__(
             self, cfg_path="checkpoints/config.yaml", model_dir="checkpoints", use_bf16=False, device=None,
-            use_cuda_kernel=None,use_deepspeed=False, use_accel=False, use_torch_compile=False, use_qwen_emo=False
+            use_cuda_kernel=None,use_deepspeed=False, use_accel=False, use_torch_compile=False, use_qwen_emo=False,
+            use_fp16=False
     ):
         """
         Args:
@@ -90,32 +91,46 @@ class IndexTTS2:
             use_qwen_emo (bool): if True, load the QwenEmotion text-to-emotion model.
                 Required for ``infer(..., use_emo_text=True)``. Attempting to use emotion-text
                 guidance when this is disabled will raise a RuntimeError.
+            use_fp16 (bool): whether to run the GPT transformer blocks in fp16.
+                Mutually exclusive with ``use_bf16``. Forced off on CPU / MPS.
         """
+        if use_bf16 and use_fp16:
+            raise ValueError("use_bf16 and use_fp16 are mutually exclusive; enable only one of them.")
         if device is not None:
             self.device = device
             self.use_bf16 = False if device == "cpu" else use_bf16
+            self.use_fp16 = False if (device == "cpu" or device.startswith("mps")) else use_fp16
             self.use_cuda_kernel = use_cuda_kernel is not None and use_cuda_kernel and device.startswith("cuda")
         elif torch.cuda.is_available():
             self.device = "cuda:0"
             self.use_bf16 = use_bf16
+            self.use_fp16 = use_fp16
             self.use_cuda_kernel = use_cuda_kernel is None or use_cuda_kernel
         elif hasattr(torch, "xpu") and torch.xpu.is_available():
             self.device = "xpu"
             self.use_bf16 = use_bf16
+            self.use_fp16 = use_fp16
             self.use_cuda_kernel = False
         elif hasattr(torch, "mps") and torch.backends.mps.is_available():
             self.device = "mps"
             self.use_bf16 = False  # Use bfloat16 on MPS is overhead than float32
+            self.use_fp16 = False
             self.use_cuda_kernel = False
         else:
             self.device = "cpu"
             self.use_bf16 = False
+            self.use_fp16 = False
             self.use_cuda_kernel = False
             print(">> Be patient, it may take a while to run in CPU mode.")
 
         self.cfg = OmegaConf.load(cfg_path)
         self.model_dir = model_dir
-        self.dtype = torch.bfloat16 if self.use_bf16 else None
+        if self.use_bf16:
+            self.dtype = torch.bfloat16
+        elif self.use_fp16:
+            self.dtype = torch.float16
+        else:
+            self.dtype = None
         self.stop_mel_token = self.cfg.gpt.stop_mel_token
         self.use_accel = use_accel
         self.use_torch_compile = use_torch_compile
@@ -141,6 +156,11 @@ class IndexTTS2:
         self.gpt = self.gpt.to(self.device)
         if self.use_bf16:
             self.gpt.eval().bfloat16()
+        elif self.use_fp16:
+            self.gpt.eval()
+            # Only convert the 24 GPT transformer blocks; embeddings, heads and
+            # conditioning encoders stay in fp32.
+            self.gpt.gpt.h.to(torch.float16)
         else:
             self.gpt.eval()
         print(">> GPT weights restored from:", self.gpt_path)
