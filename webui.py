@@ -33,6 +33,7 @@ parser.add_argument("--accel", action="store_true", default=False, help="Use GPT
 parser.add_argument("--torch_compile", action="store_true", default=False, help="Use torch.compile to optimize s2mel if available")
 parser.add_argument("--qwen_emo", action="store_true", default=False, help="Load QwenEmotion even on a low-VRAM GPU, where it is skipped by default")
 parser.add_argument("--gui_seg_tokens", type=int, default=120, help="GUI: Max tokens per generation segment")
+parser.add_argument("--no_warmup", action="store_true", default=False, help="Skip the one-time warmup inference after model loading")
 cmd_args = parser.parse_args()
 
 # Validate optional acceleration dependencies early, so missing extras fail
@@ -164,6 +165,10 @@ def build_tts(use_accel=False, use_torch_compile=False):
 
 
 tts = build_tts(use_accel=cmd_args.accel, use_torch_compile=cmd_args.torch_compile)
+if not cmd_args.no_warmup and hasattr(tts, "warmup"):
+    _warmup_start = time.perf_counter()
+    tts.warmup()
+    print(f">> WebUI warmup completed in {time.perf_counter() - _warmup_start:.2f} seconds")
 # 支持的语言列表
 LANGUAGES = {
     "中文": "zh_CN",

@@ -521,6 +521,34 @@ class IndexTTS2:
 
         return emo_vector
 
+    def warmup(self, text="你好。", ref_audio=None):
+        """Run one tiny inference to trigger one-off startup costs.
+
+        Warms up reference-audio encoding caches, CUDA context/allocator
+        initialization and kernel autotuning so the first real ``infer()``
+        call is fast. Idempotent and non-fatal: failures are logged and
+        swallowed. No audio is written to disk.
+        """
+        if ref_audio is None:
+            repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            ref_audio = os.path.join(repo_root, "examples", "voice_01.wav")
+            if not os.path.isfile(ref_audio):
+                ref_audio = os.path.join("examples", "voice_01.wav")
+        start = time.perf_counter()
+        try:
+            self.infer(
+                spk_audio_prompt=ref_audio,
+                text=text,
+                output_path=None,
+                lang="ZH",
+            )
+        except Exception as e:
+            print(f">> Warmup failed after {time.perf_counter() - start:.2f} seconds (ignored): {type(e).__name__}: {e}")
+            return None
+        elapsed = time.perf_counter() - start
+        print(f">> Warmup time: {elapsed:.2f} seconds")
+        return elapsed
+
     # 原始推理模式
     def infer(self, spk_audio_prompt, text, output_path, lang,
               emo_audio_prompt=None, emo_alpha=1.0,
