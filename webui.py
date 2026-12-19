@@ -33,6 +33,7 @@ parser.add_argument("--accel", action="store_true", default=False, help="Use GPT
 parser.add_argument("--torch_compile", action="store_true", default=False, help="Use torch.compile to optimize s2mel if available")
 parser.add_argument("--qwen_emo", action="store_true", default=False, help="Load QwenEmotion even on a low-VRAM GPU, where it is skipped by default")
 parser.add_argument("--gui_seg_tokens", type=int, default=120, help="GUI: Max tokens per generation segment")
+parser.add_argument("--chunk_chars", type=int, default=40, help="Max characters per segment when low-VRAM mode splits long text")
 parser.add_argument("--no_warmup", action="store_true", default=False, help="Skip the one-time warmup inference after model loading")
 cmd_args = parser.parse_args()
 
@@ -159,6 +160,7 @@ def build_tts(use_accel=False, use_torch_compile=False):
         )
         kwargs["use_bf16"] = use_bf16
         kwargs["use_fp16"] = HALF_PRECISION and not use_bf16
+        kwargs["max_chars_per_chunk"] = cmd_args.chunk_chars
     else:
         kwargs["use_fp16"] = HALF_PRECISION
     return IndexTTS2(**kwargs)

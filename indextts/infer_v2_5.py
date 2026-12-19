@@ -76,7 +76,7 @@ class IndexTTS2:
     def __init__(
             self, cfg_path="checkpoints/config.yaml", model_dir="checkpoints", use_bf16=False, device=None,
             use_cuda_kernel=None,use_deepspeed=False, use_accel=False, use_torch_compile=False, use_qwen_emo=False,
-            use_fp16=False
+            use_fp16=False, max_chars_per_chunk=40
     ):
         """
         Args:
@@ -93,6 +93,8 @@ class IndexTTS2:
                 guidance when this is disabled will raise a RuntimeError.
             use_fp16 (bool): whether to run the GPT transformer blocks in fp16.
                 Mutually exclusive with ``use_bf16``. Forced off on CPU / MPS.
+            max_chars_per_chunk (int): maximum characters per segment when low-VRAM
+                mode splits long text at punctuation boundaries.
         """
         if use_bf16 and use_fp16:
             raise ValueError("use_bf16 and use_fp16 are mutually exclusive; enable only one of them.")
@@ -134,6 +136,7 @@ class IndexTTS2:
         self.stop_mel_token = self.cfg.gpt.stop_mel_token
         self.use_accel = use_accel
         self.use_torch_compile = use_torch_compile
+        self.max_chars_per_chunk = max_chars_per_chunk
 
         # Detect low-VRAM GPUs (< 10 GB) to enable automatic text chunking
         self.low_vram = False
@@ -554,8 +557,8 @@ class IndexTTS2:
               emo_audio_prompt=None, emo_alpha=1.0,
               emo_vector=None, use_emo_text=False, emo_text=None, use_random=False, interval_silence=200,
               verbose=False, max_text_tokens_per_segment=120, stream_return=False, more_segment_before=0, duration_factor=1.0, text_normalization=True, **generation_kwargs):
-        if self.low_vram and not stream_return and len(text) > 40:
-            segments = self.split_text_by_punctuation(text, max_chars=40)
+        if self.low_vram and not stream_return and len(text) > self.max_chars_per_chunk:
+            segments = self.split_text_by_punctuation(text, max_chars=self.max_chars_per_chunk)
             if verbose:
                 print(f">> Low-VRAM: split into {len(segments)} segments: {segments}")
             sampling_rate = 22050
